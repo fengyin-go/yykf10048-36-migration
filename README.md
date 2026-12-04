@@ -77,3 +77,30 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 回执受理 v1/v2 迁移
+
+新版执行器上线期间，回执受理新旧协议并存，受理与实际交接严格分离。代码位于
+`app/services/receipt.py` 与 `app/routers/receipt.py`，状态落在三张迁移表
+（`receipt_acceptance` 受理凭据、`delivery_fact` 执行端交付事实、`lease_round` 租约轮次）
+并回写通用 `callback` 回执清单。
+
+| 端点 | 用途 |
+| --- | --- |
+| `POST /api/callback` | 旧协议受理，成功/失败字段仍为 `ok` / `message`，兼容中文与 `{values:{}}` 字段 |
+| `POST /api/callback/v2/receipts` | v2 受理，与旧接口产生同一受理凭据，返回 `trace`（原回执编号 ↔ 实际采用轮次） |
+| `GET /api/callback/v2/receipts/{accept_no}` | 按受理编号查凭据与交接状态 |
+| `POST /api/callback/v2/executor/delivery` | 独立执行端上报交付事实（是否交付、能否重送只以执行端为准） |
+| `POST /api/callback/v2/acceptances/{accept_no}/handover` | 凭原受理号继续交接 |
+| `POST /api/callback/v2/leases/{lease_no}/next` | 查实上一轮交接后发下一份租约 |
+| `GET /api/callback/v2/acceptances/{accept_no}/compat` | 兼容查询：原确认与实际交付两笔事实 |
+
+契约要点：
+
+- **同一受理凭据**：旧接口与 v2 对同一原回执编号给出相同 `受理编号`（`ACCP-{回执编号}`）。
+- **受理 ≠ 交接**：受理只代表网关收下回执；是否已交付、能否重新提交只能由独立执行端核实。
+- **跨版本幂等**：同一有效回执重复提交只记一次结案，重复提交返回原受理并在 `提交历史` 留痕。
+- **轮次顺序**：上一轮未完成交接不得开新轮次、不得发下一份租约；交接以执行端交付事实为准。
+- **C36（交付后清理断线）**：新版重送核实原交付即结案，不要求执行端再交付一次，随后可发下一份租约。
+- **C37（受理但未交付）**：执行端证实未交付后原接收资格失效，仍可凭原受理号继续交接；
+  兼容查询同时保留「原确认」与「实际交付」两笔事实。

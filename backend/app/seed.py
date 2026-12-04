@@ -603,5 +603,11 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
   '半开探测': '熔断规则样例3',
   '恢复窗口': '熔断规则样例3',
   '负责人': '熔断规则样例3',
-  '附注': '熔断规则样例3'}]
+  '附注': '熔断规则样例3'}],
+    # 回执受理 v1/v2 迁移专用状态表：受理凭据、执行端交付事实与租约轮次。
+    # 受理与实际交接是两件事，分别落在 receipt_acceptance 与 delivery_fact，
+    # 租约轮次放在 lease_round，发下一份租约前按轮次查实上一轮交接。
+    "receipt_acceptance": [],
+    "delivery_fact": [],
+    "lease_round": [],
 }

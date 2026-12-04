@@ -45,6 +45,30 @@ class Store:
             finally:
                 self.active.reset(token)
 
+    @contextmanager
+    def edit_many(self, modules):
+        """多模块原子写：一次事务里把受理、交付事实、租约轮次和回执清单一起落库。
+
+        活动上下文登记所有参与模块，rows() 直接返回可变列表，提交时统一写回，
+        避免受理成功而交接状态没记上这种半完成状态。
+        """
+        ordered = list(dict.fromkeys(modules))
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshot = {name: self.read(db, name) for name in ordered}
+            token = self.active.set((db, tuple(ordered), snapshot))
+            try:
+                yield snapshot
+                db.executemany(
+                    "UPDATE modules SET records=? WHERE name=?",
+                    [
+                        (json.dumps(snapshot[name], ensure_ascii=False), name)
+                        for name in ordered
+                    ],
+                )
+            finally:
+                self.active.reset(token)
+
     @staticmethod
     def read(db, module):
         row = db.execute(
@@ -59,6 +83,10 @@ class Store:
         active = self.active.get()
         if active:
             db, current, records = active
+            if isinstance(current, tuple):
+                if module in records:
+                    return records[module]
+                return self.read(db, module)
             return records if module == current else self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
